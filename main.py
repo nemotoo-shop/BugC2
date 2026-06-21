@@ -6,7 +6,7 @@ import hardware
 # ==========================================
 # ⚙️ User Configuration Variables
 # ==========================================
-SPEED = 20            # Base Motor Speed (0 ~ 100)
+SPEED = 30            # Base Motor Speed (0 ~ 100)
 PLAY_DURATION = 2000  # Execution time for each step (seconds -> converted to 2000ms)
 START_DELAY = 2000    # Delay before starting after pressing Button A (seconds -> increased to 2000ms)
 LED_BRIGHTNESS = 120  # LED Brightness (0 ~ 255)
@@ -107,11 +107,7 @@ def get_battery_percentage():
     return percentage
 
 def set_motors(fl, fr, rl, rr):
-    """Control 4 motors (Invert right motors for symmetry correction)"""
-    real_fr = -fr
-    real_rr = -rr
-
-    data = bytes([fl & 0xFF, real_fr & 0xFF, rl & 0xFF, real_rr & 0xFF])
+    data = bytes([fl & 0xFF, fr & 0xFF, rl & 0xFF, rr & 0xFF])
     try:
         i2c.writeto_mem(BUGC_ADDR, 0x00, data)
     except Exception:
