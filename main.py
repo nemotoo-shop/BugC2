@@ -30,10 +30,18 @@ current_step = 0        # 0 to 15 (corresponds to step 1 to 16)
 state = "STOPPED"          # "STOPPED", "WAITING", "RUNNING"
 state_start_time = 0
 
+# Battery tracking variables
+last_bat_time = 0
+bat_check_interval_ms = 15000
+prev_voltage_mv = -1
+prev_percentage = -1
+
 # UI Widgets
 label_step = Widgets.Label("Step: --/16", 10, 20, 1.0, 0xffffff, 0x222222, Widgets.FONTS.Montserrat18)
 label_comb = Widgets.Label("[--,--,--,--]", 10, 55, 1.0, 0xffffff, 0x222222, Widgets.FONTS.Montserrat18)
 label_state = Widgets.Label("STOPPED", 10, 90, 1.0, 0xffffff, 0x222222, Widgets.FONTS.Montserrat18)
+# Added battery labels
+label_bat = Widgets.Label("----mV (--%)", 10, 125, 1.0, 0xffffff, 0x222222, Widgets.FONTS.Montserrat14)
 
 i2c = None
 
@@ -126,13 +134,26 @@ def update_ui():
     label_comb.setText(f"{COMBINATIONS[current_step]}")
     label_state.setText(f"{state}")
 
+def update_battery_ui(force=False):
+    """Reads battery status and updates UI only if values changed or forced"""
+    global prev_voltage_mv, prev_percentage
+    bat_mv = get_battery_voltage_mv()
+    bat_per = get_battery_percentage()
+
+    if bat_mv is not None:
+        # Update only if values have actually changed (or during initial setup)
+        if force or bat_mv != prev_voltage_mv or bat_per != prev_percentage:
+            label_bat.setText(f"{bat_mv}mV ({bat_per}%)")
+            prev_voltage_mv = bat_mv
+            prev_percentage = bat_per
+
 def stop_robot():
     """Safely halts all motors and turns off LEDs"""
     set_motors(0, 0, 0, 0)
     set_led((0, 0, 0), (0, 0, 0))
 
 def setup():
-    global i2c
+    global i2c, last_bat_time
     M5.begin()
     print("=== M5 Begin===")
 
@@ -146,14 +167,24 @@ def setup():
     print(f"BugC Battery : {bat_mv}mv {bat_per}%")
 
     update_ui()
+    update_battery_ui(force=True) # Initial battery draw
+    last_bat_time = time.ticks_ms()
+
     set_led((100, 0, 0), (0, 0, 100))
 
 def loop():
-    global state, state_start_time, current_step
+    global state, state_start_time, current_step, last_bat_time
     M5.update()
 
     # Use ticks_ms() for precise MicroPython timing
     current_time = time.ticks_ms()
+
+    # -------------------------------------------------------------------------
+    # Battery Update Handling
+    # -------------------------------------------------------------------------
+    if time.ticks_diff(current_time, last_bat_time) >= bat_check_interval_ms:
+        update_battery_ui()
+        last_bat_time = current_time
 
     # -------------------------------------------------------------------------
     # Button Input Handling
