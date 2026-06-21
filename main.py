@@ -38,18 +38,71 @@ label_state = Widgets.Label("STOPPED", 10, 90, 1.0, 0xffffff, 0x222222, Widgets.
 i2c = None
 
 def get_firmware_version():
-    """Reads the firmware version from register 0xF0"""
+    """Reads the firmware version from register 0xFE (as shown in the BugC2 example)"""
     try:
-        version_byte = i2c.readfrom_mem(BUGC_ADDR, 0xF0, 1)
-        return int(version_byte[0])
-    except Exception:
+        # The BugC2 library accesses register 0xFE directly for device specifications/firmware
+        data = i2c.readfrom_mem(BUGC_ADDR, 0xFE, 1)
+        return int(data[0])
+    except Exception as e:
+        print(f"Error reading FW version: {e}")
         return "Unknown"
+
+def get_battery_adc_8bit():
+    """Reads the 8-bit Battery ADC value from register 0x20"""
+    try:
+        data = i2c.readfrom_mem(BUGC_ADDR, 0x20, 1)
+        return int(data[0])
+    except Exception as e:
+        print(f"Error reading 8-bit ADC: {e}")
+        return None
+
+def get_battery_adc_12bit():
+    """Reads the 12-bit Battery ADC value from register 0x30"""
+    try:
+        # Read 2 bytes from 0x30: index 0 (Low byte), index 1 (High byte)
+        data = i2c.readfrom_mem(BUGC_ADDR, 0x30, 2)
+        low_byte = data[0]
+        high_byte = data[1]
+
+        # Combine into a single 12-bit integer
+        adc_value = (high_byte << 8) | low_byte
+        return adc_value
+    except Exception as e:
+        print(f"Error reading 12-bit ADC: {e}")
+        return None
+
+def get_battery_voltage_mv():
+    """
+    Calculates the real battery voltage in mV using the 12-bit ADC value.
+    Formula derived from empirical data:
+    ADC 1639 maps to ~3903mV (Factor approx 2.3813)
+    """
+    adc_12 = get_battery_adc_12bit()
+    if adc_12 is None or adc_12 == 0:
+        return None
+
+    # Standard translation ratio calculated from: 3903mV / 1639 ADC = ~2.38133
+    voltage_mv = int(adc_12 * 2.38133)
+    return voltage_mv
+
+def get_battery_percentage():
+    max_mv = 4200
+    min_mv = 3400
+    mv = get_battery_voltage_mv()
+    if mv is None:
+        return 0
+
+    if mv >= max_mv: return 100
+    if mv <= min_mv: return 0
+
+    percentage = int((mv - min_mv) / (max_mv - min_mv) * 100)
+    return percentage
 
 def set_motors(fl, fr, rl, rr):
     """Control 4 motors (Invert right motors for symmetry correction)"""
     real_fr = -fr
     real_rr = -rr
-    
+
     data = bytes([fl & 0xFF, real_fr & 0xFF, rl & 0xFF, real_rr & 0xFF])
     try:
         i2c.writeto_mem(BUGC_ADDR, 0x00, data)
@@ -82,19 +135,24 @@ def setup():
     global i2c
     M5.begin()
     print("=== M5 Begin===")
-    
+
     # Initialize I2C
-    i2c = hardware.I2C(0, sda=0, scl=26, freq=400000)
+    i2c = hardware.SoftI2C(sda=0, scl=26, freq=400000)
     fw_ver = get_firmware_version()
+    bat_mv = get_battery_voltage_mv()
+    bat_per = get_battery_percentage()
+
     print(f"BugC Firmware Version: {fw_ver}")
+    print(f"BugC Battery : {bat_mv}mv {bat_per}%")
+
     update_ui()
     set_led((100, 0, 0), (0, 0, 100))
 
 def loop():
     global state, state_start_time, current_step
     M5.update()
-    
-    current_time = time.time()  
+
+    current_time = time.time()
 
     # -------------------------------------------------------------------------
     # Button Input Handling
@@ -106,7 +164,7 @@ def loop():
         state = "WAITING"
         state_start_time = current_time
         update_ui()
-        
+
     elif M5.BtnPWR.wasPressed():
         # Move to next step (Wraps around from 16 back to 1)
         print("BtnPWR pressed. Switching to next step.")
@@ -124,18 +182,18 @@ def loop():
             state = "RUNNING"
             state_start_time = current_time
             update_ui()
-            
+
             # Apply current combination directions multiplied by BASE SPEED
             comb = COMBINATIONS[current_step]
             fl_val = comb[0] * SPEED
             fr_val = comb[1] * SPEED
             rl_val = comb[2] * SPEED
             rr_val = comb[3] * SPEED
-            
+
             print(f"Executing Step {current_step + 1}/16: {comb}")
             set_led((0, LED_BRIGHTNESS, 0), (0, LED_BRIGHTNESS, 0)) # Green LEDs while running
             set_motors(fl_val, fr_val, rl_val, rr_val)
-            
+
     elif state == "RUNNING":
         # Stop after running for the specified play duration (2 seconds)
         if current_time - state_start_time >= PLAY_DURATION:
