@@ -7,8 +7,8 @@ import hardware
 # ⚙️ User Configuration Variables
 # ==========================================
 SPEED = 20            # Base Motor Speed (0 ~ 100)
-PLAY_DURATION = 2.0   # Execution time for each step (seconds)
-START_DELAY = 1.0     # Delay before starting after pressing Button A (seconds)
+PLAY_DURATION = 2000  # Execution time for each step (seconds -> converted to 2000ms)
+START_DELAY = 2000    # Delay before starting after pressing Button A (seconds -> increased to 2000ms)
 LED_BRIGHTNESS = 120  # LED Brightness (0 ~ 255)
 
 # ==========================================
@@ -152,7 +152,8 @@ def loop():
     global state, state_start_time, current_step
     M5.update()
 
-    current_time = time.time()
+    # Use ticks_ms() for precise MicroPython timing
+    current_time = time.ticks_ms()
 
     # -------------------------------------------------------------------------
     # Button Input Handling
@@ -178,7 +179,7 @@ def loop():
     # -------------------------------------------------------------------------
     if state == "WAITING":
         # Wait for 1 second before executing the motor actions
-        if current_time - state_start_time >= START_DELAY:
+        if time.ticks_diff(current_time, state_start_time) >= START_DELAY:
             state = "RUNNING"
             state_start_time = current_time
             update_ui()
@@ -196,12 +197,11 @@ def loop():
 
     elif state == "RUNNING":
         # Stop after running for the specified play duration (2 seconds)
-        if current_time - state_start_time >= PLAY_DURATION:
+        if time.ticks_diff(current_time, state_start_time) >= PLAY_DURATION:
             print(f"Step {current_step + 1} complete. Stopping.")
             stop_robot()
             state = "STOPPED"
             update_ui()
-
 
 
 if __name__ == '__main__':
